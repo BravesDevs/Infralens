@@ -1,162 +1,174 @@
-> Updated via InfraBott edit endpoint.
-
 <div align="center">
+
+<img src="docs/hero.jpg" alt="Infralens hero banner" width="100%" />
 
 # Infralens
 
-### Terraform optimization, on autopilot.
+**Terraform right-sizing, from snapshot to pull request**
 
-InfraBott watches your infrastructure-as-code, learns from real usage metrics, and proposes
-right-sized Terraform changes as pull requests — so cloud spend and capacity stay in step with reality.
-
-<br />
-
-![Terraform](https://img.shields.io/badge/Terraform-7B42BC?style=for-the-badge&logo=terraform&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![DigitalOcean](https://img.shields.io/badge/DigitalOcean-0080FF?style=for-the-badge&logo=digitalocean&logoColor=white)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](#technology-stack)
+[![React](https://img.shields.io/badge/React-18-20232A?logo=react&logoColor=61DAFB)](#technology-stack)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](#technology-stack)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)](#technology-stack)
+[![Terraform](https://img.shields.io/badge/Terraform-7B42BC?logo=terraform&logoColor=white)](#technology-stack)
 
 </div>
 
----
+Infralens watches Terraform, reads runtime metrics, and proposes right-sized configuration as a pull request. The operator console streams run progress over WebSocket while the FastAPI backend stores snapshots, runs, and recommendations.
 
-## What it does
-
-<table>
-<tr>
-<td width="33%" valign="top" align="center">
-
-<img src="https://cdn.simpleicons.org/terraform/7B42BC" width="48" height="48" alt="Terraform" />
-
-### Terraform-aware
-
-Ingests your `.tf` snapshots through GitHub webhooks, fingerprints them by SHA, and tracks every revision as a first-class artifact.
-
-</td>
-<td width="33%" valign="top" align="center">
-
-<img src="https://cdn.simpleicons.org/claude" width="48" height="48" alt="AI Agent" />
-
-### AI Agent
-
-An optimization agent reads each snapshot alongside live metrics, then drafts a `suggested_config` — instance sizes, replica counts, storage tiers — with the reasoning attached.
-
-</td>
-<td width="33%" valign="top" align="center">
-
-<img src="https://cdn.simpleicons.org/githubactions/2088FF" width="48" height="48" alt="GitHub" />
-
-### PR-native
-
-Suggestions land where engineers already review code: a pull request on the source repo, ready to merge, reject, or tweak.
-
-</td>
-</tr>
-</table>
+Built at **ConHacks 2026**.
 
 ---
 
 ## Architecture
 
-```
-        ┌─────────────────┐                    ┌──────────────────┐
-        │  GitHub Repo    │  webhook (push)    │  FastAPI Backend │
-        │  *.tf files     │ ─────────────────▶ │   /webhooks/...  │
-        └─────────────────┘                    └────────┬─────────┘
-                                                        │
-                                       snapshot + event │ (in-process pub/sub)
-                                                        ▼
-        ┌─────────────────┐                    ┌──────────────────┐
-        │   React UI      │ ◀── WebSocket ──── │  Optimization    │
-        │  live run feed  │                    │  Run + AI Agent  │
-        └─────────────────┘                    └────────┬─────────┘
-                                                        │
-                                              suggested │ config
-                                                        ▼
-                                               ┌──────────────────┐
-                                               │  GitHub PR       │
-                                               └──────────────────┘
+```mermaid
+flowchart LR
+    GH[GitHub repo *.tf] -->|webhook push| API[FastAPI backend]
+    UI[React console] -->|REST + WebSocket| API
+    API --> DB[(Postgres)]
+    API --> Agent[Optimization agent]
+    Agent -->|suggested config| API
+    API -->|pull request| GH
+    TF[terraform/] -->|DATABASE_URL| DB
 ```
 
-The system models a single end-to-end flow: **detect a Terraform change → snapshot it → run an
-optimization pass → stream progress → open a PR**. Every stage is observable; nothing is a black box.
+The main path is: detect a Terraform change, store a snapshot, run an optimization pass, stream progress, and open a PR.
 
 ---
 
-## Project layout
+## What it does
 
-<table>
-<tr>
-<td width="33%" valign="top">
-
-### <img src="https://cdn.simpleicons.org/react/61DAFB" width="20" height="20" align="center" /> &nbsp; `frontend/`
-
-The operator console — a Vite + React + TypeScript dashboard built on Radix UI and shadcn primitives.
-Connects to the backend WebSocket to render run state in real time, lets you trigger manual
-optimization passes, and previews the diff that will become a PR.
-
-**Stack:** React, TypeScript, Vite, Tailwind, Radix UI, shadcn/ui, MUI, Supabase client.
-
-</td>
-<td width="33%" valign="top">
-
-### <img src="https://cdn.simpleicons.org/fastapi/009688" width="20" height="20" align="center" /> &nbsp; `backend/`
-
-The brains — a FastAPI service that owns webhook ingest, run orchestration, persistence, and the
-event bus that powers live updates. Bearer-token gated job endpoints separate scheduled runs
-from manual triggers.
-
-**Stack:** Python 3.11+, FastAPI, async SQLAlchemy 2.x, asyncpg, Alembic, pydantic-settings, Postgres.
-
-</td>
-<td width="33%" valign="top">
-
-### <img src="https://cdn.simpleicons.org/terraform/7B42BC" width="20" height="20" align="center" /> &nbsp; `terraform/`
-
-Infrastructure for InfraBott itself — DigitalOcean managed Postgres (and an optional Redis cluster
-for future cross-worker fan-out). Outputs `postgres_uri` / `redis_uri` plug straight into the
-backend's `DATABASE_URL` / `REDIS_URL`.
-
-**Stack:** Terraform, DigitalOcean provider, managed Postgres, managed Redis.
-
-</td>
-</tr>
-</table>
+| Capability | Detail |
+| --- | --- |
+| Terraform ingest | GitHub webhooks snapshot `.tf` trees and fingerprint them by commit SHA |
+| Metrics-aware review | Runtime telemetry is stored beside the Terraform snapshot |
+| Optimization runs | A run moves through `queued → running → suggestion_ready → pr_opened` |
+| Live console | The React UI subscribes to `/ws` for run events |
+| PR-native output | Suggested config is opened on the source repository |
 
 ---
 
-## Core concepts
+## Repository layout
 
-| Concept | What it is |
-|---|---|
-| **`TerraformSnapshot`** | An immutable record of a `.tf` tree at a given commit SHA. Every webhook delivery becomes one. |
-| **`MetricsSnapshot`** | A point-in-time capture of runtime telemetry the agent reasons over alongside the Terraform. |
-| **`OptimizationRun`** | The unit of work. Has a status enum (`queued → running → suggestion_ready → pr_opened`), inputs (the two snapshots), constraints, and the agent's `suggested_config`. |
-| **`WebhookDelivery`** | Idempotency record. A unique constraint on `(delivery_id, repo, event_type)` makes GitHub retries safe. |
-| **Event bus** | An in-process asyncio pub/sub. Topics: `terraform.updated`, `run.queued`, `run.running`, `run.suggestion_ready`, `run.pr_opened`, `run.failed`. The WebSocket endpoint subscribes clients to this set. |
+```text
+Infralens/
+├── frontend/          # Vite + React operator console
+├── backend/           # FastAPI, SQLAlchemy, Alembic
+│   └── README.md      # backend-specific setup
+├── terraform/         # DigitalOcean Postgres / Redis for the service itself
+└── docs/hero.jpg
+```
+
+| Directory | Role |
+| --- | --- |
+| `frontend/` | Connect, scan, dashboard, Terraform diff, recommendations, and chat |
+| `backend/` | Webhooks, jobs, runs, GitHub OAuth, Snowflake helpers, voice routes, WebSocket |
+| `terraform/` | Provisions the managed database used by the backend |
+
+---
+
+## Technology stack
+
+- **Frontend:** React, TypeScript, Vite, Tailwind, Radix UI, shadcn/ui, MUI
+- **Backend:** Python 3.11+, FastAPI, async SQLAlchemy, asyncpg, Alembic, pydantic-settings
+- **Data:** Postgres, optional Redis
+- **Infra:** Terraform + DigitalOcean provider
+
+---
+
+## Run locally
+
+### Backend
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Create a repo-root `.env` (the backend reads `../.env` relative to `backend/app/core`):
+
+```env
+DATABASE_URL=postgresql://user:pass@localhost:5432/infralens
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+GITHUB_REDIRECT_URI=http://localhost:8000/auth/github/callback
+GITHUB_TOKEN_ENCRYPTION_KEY=
+GITHUB_WEBHOOK_SECRET=
+INTERNAL_JOB_TOKEN=
+MANUAL_TRIGGER_TOKEN=
+APP_ENV=local
+CORS_ORIGINS=http://localhost:5173
+SCHEDULER_ENABLED=false
+```
+
+Generate the Fernet key with:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Apply migrations and start the API:
+
+```bash
+cd backend
+.venv/bin/alembic upgrade head
+PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --reload
+```
+
+The API listens on [http://localhost:8000](http://localhost:8000). Health check: `GET /healthz`.
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The Vite app defaults to `http://localhost:8000`. Override with `VITE_API_URL` or `VITE_API_BASE_URL` if needed. Open the URL printed by Vite, usually [http://localhost:5173](http://localhost:5173).
+
+### Optional: provision Postgres with Terraform
+
+```bash
+cd terraform/backend
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+terraform apply
+terraform output -raw postgres_uri
+```
+
+Put that URI in `DATABASE_URL`.
 
 ---
 
 ## API surface
 
 | Method | Route | Purpose |
-|---|---|---|
-| `POST` | `/webhooks/github` | Ingest a Terraform change. HMAC-validated, deduped. |
-| `POST` | `/jobs/optimize` | Scheduler-triggered run across the latest snapshot. |
-| `POST` | `/jobs/optimize/manual` | Operator-triggered run for a specific repo / SHA. |
-| `GET`  | `/runs/latest?repo=…` | Most recent run for a repo. |
-| `GET`  | `/runs/{id}` | A specific run. |
-| `GET`  | `/runs?repo=…&limit=…` | Run history. |
-| `WS`   | `/ws` | Live event stream — drives the UI. |
-| `GET`  | `/healthz` | Liveness. |
+| --- | --- | --- |
+| `GET` | `/healthz` | Liveness |
+| `POST` | `/webhooks/github` | Ingest a Terraform change |
+| `POST` | `/jobs/optimize` | Scheduler-triggered run |
+| `POST` | `/jobs/optimize/manual` | Operator-triggered run |
+| `GET` | `/runs/latest?repo=…` | Latest run for a repo |
+| `GET` | `/runs/{id}` | One run |
+| `GET` | `/runs?repo=…&limit=…` | Run history |
+| `WS` | `/ws` | Live event stream |
+
+The backend also exposes GitHub OAuth, Snowflake, recommendation, and voice routes used by the later product surface. See `backend/README.md` for backend setup details.
 
 ---
 
-<div align="center">
+## Core records
 
-Built at **ConHacks 2026** &nbsp;·&nbsp; Crafted with <img src="https://cdn.simpleicons.org/terraform/7B42BC" width="14" height="14" align="center" /> &nbsp;and a small army of agents.
+| Record | Meaning |
+| --- | --- |
+| `TerraformSnapshot` | Immutable `.tf` tree at a commit SHA |
+| `MetricsSnapshot` | Runtime telemetry captured for a run |
+| `OptimizationRun` | One optimization job and its suggested config |
+| `WebhookDelivery` | Idempotency record for GitHub retries |
 
-</div>
+## License
+
+No license file is currently included.
