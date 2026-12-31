@@ -1,13 +1,15 @@
 # Backend (FastAPI)
 
-This folder contains the FastAPI backend for **InfraBott** — a Terraform optimization service that ingests infrastructure-as-code via GitHub webhooks, queues optimization runs, and streams progress to clients over WebSockets.
+This folder contains the FastAPI backend for **Infralens**. The working demo path reads DigitalOcean droplet recommendations from Snowflake, serves them to the React console, and opens GitHub pull requests. A Postgres webhook and optimization-run model is also present, but no in-repo worker advances those queued runs to a suggestion.
 
 ## Project info
 
 - **Stack**: Python 3.11+, FastAPI, async SQLAlchemy 2.x + asyncpg, Alembic, pydantic-settings.
-- **Layout**: routers under `app/api/routers/`, models under `app/models/`, in-process pub/sub in `app/services/events.py`, settings in `app/core/config.py`.
-- **Entrypoints**: `POST /webhooks/github` (snapshot ingest), `POST /jobs/optimize` (scheduler) / `POST /jobs/optimize/manual` (manual trigger), `GET /runs/*` (read), `GET /ws` (live updates).
-- **Database**: managed Postgres (provisioned by the sibling `terraform/` stack). The connection string from `terraform output -raw postgres_uri` plugs straight into `DATABASE_URL` — `app/db/session.py` rewrites the `postgresql://` prefix to `postgresql+asyncpg://` automatically.
+- **Layout**: routers under `app/api/routers/`, models under `app/models/`, settings in `app/core/config.py`.
+- **Demo entrypoints**: `GET /api/recommendations`, `POST /api/pipeline/run`, `POST /api/chat`, `POST /github/pull-requests`.
+- **Other entrypoints**: `POST /webhooks/github` stores a delivery payload, `POST /jobs/optimize` creates a queued run, `GET /ws` exists but the current UI does not subscribe to it.
+- **Database**: managed Postgres can be provisioned by the sibling `terraform/` stack. The connection string from `terraform output -raw postgres_uri` plugs into `DATABASE_URL`. `app/db/session.py` rewrites the `postgresql://` prefix to `postgresql+asyncpg://` automatically.
+- **Config file**: settings load the repo-root `.env` next to `backend/`, `frontend/`, and `terraform/`.
 
 ## Setup
 
@@ -18,18 +20,27 @@ python3 -m venv .venv
 
 ## Configure
 
-Set environment variables (or create a local `.env` file):
+Set environment variables in the repo-root `.env`.
 
 ### Required for local development
 
-- `DATABASE_URL=postgresql://user:pass@host:5432/dbname` — Postgres connection string. Used by the app and by Alembic. The sibling `terraform/` stack outputs this as `postgres_uri`.
+- `DATABASE_URL=postgresql://user:pass@host:5432/dbname` — Postgres connection string. Used by the app and by Alembic.
 - `GITHUB_CLIENT_ID=...` — GitHub OAuth App client ID.
 - `GITHUB_CLIENT_SECRET=...` — GitHub OAuth App client secret.
-- `GITHUB_REDIRECT_URI=http://localhost:8000/auth/github/callback` — OAuth redirect URI registered on the GitHub OAuth App; must match exactly.
+- `GITHUB_REDIRECT_URI=http://localhost:8000/github/callback` — OAuth redirect URI registered on the GitHub OAuth App. This must match the callback route in `app/api/routers/github.py`.
 - `GITHUB_TOKEN_ENCRYPTION_KEY=...` — Fernet key used to encrypt GitHub access tokens at rest. Generate one with:
   ```bash
   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
   ```
+
+### Required for the Snowflake recommendation path
+
+- `SNOWFLAKE_ACCOUNT`
+- `SNOWFLAKE_USER`
+- `SNOWFLAKE_TOKEN` preferred, or `SNOWFLAKE_PASSWORD`
+- `SNOWFLAKE_ROLE`
+- `SNOWFLAKE_WAREHOUSE`
+- `SNOWFLAKE_DATABASE`
 
 ### Other settings
 
@@ -39,10 +50,12 @@ Set environment variables (or create a local `.env` file):
 - `INTERNAL_JOB_TOKEN=...` (for `POST /jobs/optimize`)
 - `MANUAL_TRIGGER_TOKEN=...` (for `POST /jobs/optimize/manual`)
 - `SCHEDULER_ENABLED=true|false`
+- `DIGITALOCEAN_TOKEN=...`
+- `DIGITALOCEAN_OPENAPI_KEY=...` — required for `POST /api/chat`
 
 ## Database migrations
 
-Schema is managed with **Alembic** (config in `alembic.ini`, env in `alembic/env.py`). `DATABASE_URL` must be set — Alembic reads it from the environment (or `.env`) and rewrites the driver to `asyncpg` automatically.
+Schema is managed with **Alembic** (config in `alembic.ini`, env in `alembic/env.py`). `DATABASE_URL` must be set. Alembic reads it from the environment (or `.env`) and rewrites the driver to `asyncpg` automatically.
 
 ```bash
 # Apply all pending migrations
@@ -64,16 +77,22 @@ Run `alembic upgrade head` once after first checkout, and again whenever you pul
 ## Run
 
 ```bash
-PYTHONPATH=. DATABASE_URL='postgresql://...' .venv/bin/python -m uvicorn app.main:app --reload
+PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --reload
 ```
+
+The API listens on [http://localhost:8000](http://localhost:8000). Health check: `GET /healthz`.
 
 ## API
 
-- `GET /healthz`
-- `POST /webhooks/github`
-- `POST /jobs/optimize`
-- `POST /jobs/optimize/manual`
-- `GET /runs/latest?repo=...`
-- `GET /runs/{run_id}`
-- `GET /runs?repo=...&limit=...`
-- `GET /ws`
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/healthz` | Liveness |
+| `GET` | `/api/recommendations` | Dashboard recommendations and Terraform diffs |
+| `POST` | `/api/chat` | Recommendation chat |
+| `POST` | `/api/pipeline/run` | Ingest and analyze for the demo pipeline |
+| `POST` | `/webhooks/github` | Store a GitHub delivery payload |
+| `POST` | `/jobs/optimize` | Create a queued optimization run |
+| `GET` | `/github/auth` | Start GitHub OAuth |
+| `GET` | `/github/callback` | GitHub OAuth callback |
+| `POST` | `/github/pull-requests` | Open a pull request |
+| `WS` | `/ws` | Event stream. The current UI does not subscribe to it. |

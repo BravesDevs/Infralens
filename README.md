@@ -4,7 +4,7 @@
 
 # Infralens
 
-**Terraform right-sizing, from snapshot to pull request**
+**Terraform right-sizing from Snowflake recommendations to a GitHub pull request**
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](#technology-stack)
 [![React](https://img.shields.io/badge/React-18-20232A?logo=react&logoColor=61DAFB)](#technology-stack)
@@ -95,11 +95,6 @@ DATABASE_URL=postgresql://user:pass@localhost:5432/infralens
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 GITHUB_REDIRECT_URI=http://localhost:8000/github/callback
-SNOWFLAKE_ACCOUNT=
-SNOWFLAKE_USER=
-SNOWFLAKE_PASSWORD=
-DIGITALOCEAN_TOKEN=
-DIGITALOCEAN_OPENAPI_KEY=
 GITHUB_TOKEN_ENCRYPTION_KEY=
 GITHUB_WEBHOOK_SECRET=
 INTERNAL_JOB_TOKEN=
@@ -107,7 +102,20 @@ MANUAL_TRIGGER_TOKEN=
 APP_ENV=local
 CORS_ORIGINS=http://localhost:5173
 SCHEDULER_ENABLED=false
+
+SNOWFLAKE_ACCOUNT=
+SNOWFLAKE_USER=
+SNOWFLAKE_TOKEN=
+SNOWFLAKE_PASSWORD=
+SNOWFLAKE_ROLE=
+SNOWFLAKE_WAREHOUSE=
+SNOWFLAKE_DATABASE=
+
+DIGITALOCEAN_TOKEN=
+DIGITALOCEAN_OPENAPI_KEY=
 ```
+
+`SNOWFLAKE_TOKEN` is preferred over `SNOWFLAKE_PASSWORD`. The dashboard recommendation path also needs `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, and `SNOWFLAKE_DATABASE`. `DIGITALOCEAN_OPENAPI_KEY` is required for `/api/chat`.
 
 Generate the Fernet key with:
 
