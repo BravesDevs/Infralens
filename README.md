@@ -14,7 +14,7 @@
 
 </div>
 
-Infralens watches Terraform, reads runtime metrics, and proposes right-sized configuration as a pull request. The operator console streams run progress over WebSocket while the FastAPI backend stores snapshots, runs, and recommendations.
+Infralens is a ConHacks 2026 Terraform right-sizing project. The working demo path loads DigitalOcean droplet recommendations from Snowflake, shows Terraform diffs in the React console, and opens a GitHub pull request. A separate Postgres webhook/run model exists, but that worker path is incomplete.
 
 Built at **ConHacks 2026**.
 
@@ -24,16 +24,16 @@ Built at **ConHacks 2026**.
 
 ```mermaid
 flowchart LR
-    GH[GitHub repo *.tf] -->|webhook push| API[FastAPI backend]
-    UI[React console] -->|REST + WebSocket| API
-    API --> DB[(Postgres)]
-    API --> Agent[Optimization agent]
-    Agent -->|suggested config| API
-    API -->|pull request| GH
-    TF[terraform/] -->|DATABASE_URL| DB
+    UI[React console] -->|PAT + repo| API[FastAPI backend]
+    API -->|SQL procedures| SF[(Snowflake)]
+    SF -->|COST_RECOMMENDATIONS| API
+    API -->|/api/recommendations| UI
+    UI -->|file updates + PR| GH[GitHub repo]
+    API --> PG[(Postgres)]
+    GH -.->|webhook payload| API
 ```
 
-The main path is: detect a Terraform change, store a snapshot, run an optimization pass, stream progress, and open a PR.
+The demo path is: connect a repo, load recommendations, review the Terraform diff, and open a PR. Webhook ingest stores the delivery payload in Postgres. It does not by itself run the Snowflake pipeline or open a PR.
 
 ---
 
@@ -41,11 +41,12 @@ The main path is: detect a Terraform change, store a snapshot, run an optimizati
 
 | Capability | Detail |
 | --- | --- |
-| Terraform ingest | GitHub webhooks snapshot `.tf` trees and fingerprint them by commit SHA |
-| Metrics-aware review | Runtime telemetry is stored beside the Terraform snapshot |
-| Optimization runs | A run moves through `queued → running → suggestion_ready → pr_opened` |
-| Live console | The React UI subscribes to `/ws` for run events |
-| PR-native output | Suggested config is opened on the source repository |
+| Dashboard recommendations | `GET /api/recommendations` reads Snowflake cost rows and Terraform diffs |
+| Pipeline | `POST /api/pipeline/run` ingests sizes, sample metrics, and sample Terraform, then runs Snowflake procedures |
+| Chat | `POST /api/chat` uses DigitalOcean inference for recommendation explanations |
+| PR output | The UI rewrites matching Terraform lines and opens an `infrabott/*` pull request |
+| Postgres run model | Webhooks and `/jobs/optimize` create queued runs. No in-repo worker advances those runs to a suggestion. |
+| Scan screen | The scan animation is cosmetic. It does not call the pipeline. |
 
 ---
 
@@ -93,7 +94,12 @@ Create a repo-root `.env` (the backend reads `../.env` relative to `backend/app/
 DATABASE_URL=postgresql://user:pass@localhost:5432/infralens
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
-GITHUB_REDIRECT_URI=http://localhost:8000/auth/github/callback
+GITHUB_REDIRECT_URI=http://localhost:8000/github/callback
+SNOWFLAKE_ACCOUNT=
+SNOWFLAKE_USER=
+SNOWFLAKE_PASSWORD=
+DIGITALOCEAN_TOKEN=
+DIGITALOCEAN_OPENAPI_KEY=
 GITHUB_TOKEN_ENCRYPTION_KEY=
 GITHUB_WEBHOOK_SECRET=
 INTERNAL_JOB_TOKEN=
@@ -148,15 +154,16 @@ Put that URI in `DATABASE_URL`.
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `GET` | `/healthz` | Liveness |
-| `POST` | `/webhooks/github` | Ingest a Terraform change |
-| `POST` | `/jobs/optimize` | Scheduler-triggered run |
-| `POST` | `/jobs/optimize/manual` | Operator-triggered run |
-| `GET` | `/runs/latest?repo=…` | Latest run for a repo |
-| `GET` | `/runs/{id}` | One run |
-| `GET` | `/runs?repo=…&limit=…` | Run history |
-| `WS` | `/ws` | Live event stream |
+| `GET` | `/api/recommendations` | Dashboard recommendations and Terraform diffs |
+| `POST` | `/api/chat` | Recommendation chat |
+| `POST` | `/api/pipeline/run` | Ingest and analyze for the demo pipeline |
+| `POST` | `/webhooks/github` | Store a GitHub delivery payload |
+| `POST` | `/jobs/optimize` | Create a queued optimization run |
+| `GET` | `/github/callback` | GitHub OAuth callback |
+| `POST` | `/github/pull-requests` | Open a pull request |
+| `WS` | `/ws` | Event stream. The current UI does not subscribe to it. |
 
-The backend also exposes GitHub OAuth, Snowflake, recommendation, and voice routes used by the later product surface. See `backend/README.md` for backend setup details.
+See `backend/README.md` for backend setup details. The OAuth callback in code is `/github/callback`.
 
 ---
 
@@ -164,10 +171,10 @@ The backend also exposes GitHub OAuth, Snowflake, recommendation, and voice rout
 
 | Record | Meaning |
 | --- | --- |
-| `TerraformSnapshot` | Immutable `.tf` tree at a commit SHA |
-| `MetricsSnapshot` | Runtime telemetry captured for a run |
-| `OptimizationRun` | One optimization job and its suggested config |
+| `TerraformSnapshot` | Stored webhook payload for a delivery |
+| `OptimizationRun` | Queued Postgres run record. The worker that fills `suggested_config` is not implemented. |
 | `WebhookDelivery` | Idempotency record for GitHub retries |
+| Snowflake `COST_RECOMMENDATIONS` | Droplet downsize rows shown on the dashboard |
 
 ## License
 
