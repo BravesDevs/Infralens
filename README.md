@@ -33,7 +33,7 @@ flowchart LR
     GH -.->|webhook payload| API
 ```
 
-The demo path is: connect a repo, load recommendations, review the Terraform diff, and open a PR. Webhook ingest stores the delivery payload in Postgres. It does not by itself run the Snowflake pipeline or open a PR.
+The demo path is: bootstrap Snowflake, run the pipeline, load recommendations, review the Terraform diff, and open a PR. Webhook ingest stores the delivery payload in Postgres. It does not by itself run the Snowflake pipeline or open a PR.
 
 ---
 
@@ -42,11 +42,12 @@ The demo path is: connect a repo, load recommendations, review the Terraform dif
 | Capability | Detail |
 | --- | --- |
 | Dashboard recommendations | `GET /api/recommendations` reads Snowflake cost rows and Terraform diffs |
-| Pipeline | `POST /api/pipeline/run` ingests sizes, sample metrics, and sample Terraform, then runs Snowflake procedures |
+| Pipeline | `POST /api/pipeline/run` ingests DigitalOcean sizes, sample metrics, and `terraform/sample/main_hardcoded.tf`, then runs Snowflake procedures |
 | Chat | `POST /api/chat` uses DigitalOcean inference for recommendation explanations |
-| PR output | The UI rewrites matching Terraform lines and opens an `infrabott/*` pull request |
+| PR output | The UI rewrites matching Terraform lines and opens an `infrabott/*` pull request. The current client commits only the first changed file. |
 | Postgres run model | Webhooks and `/jobs/optimize` create queued runs. No in-repo worker advances those runs to a suggestion. |
 | Scan screen | The scan animation is cosmetic. It does not call the pipeline. |
+| Connect form | The UI asks for a GitHub PAT, repo URL, DigitalOcean key, and phone number. Recommendation ingest uses the server `DIGITALOCEAN_TOKEN`. |
 
 ---
 
@@ -54,10 +55,12 @@ The demo path is: connect a repo, load recommendations, review the Terraform dif
 
 ```text
 Infralens/
-├── frontend/          # Vite + React operator console
-├── backend/           # FastAPI, SQLAlchemy, Alembic
-│   └── README.md      # backend-specific setup
-├── terraform/         # DigitalOcean Postgres / Redis for the service itself
+├── frontend/              # Vite + React operator console
+├── backend/               # FastAPI, SQLAlchemy, Alembic
+│   └── README.md          # backend-specific setup
+├── terraform/
+│   ├── backend/           # DigitalOcean Postgres / Redis for the service itself
+│   └── sample/            # Demo Terraform the pipeline reads
 └── docs/hero.jpg
 ```
 
@@ -65,7 +68,8 @@ Infralens/
 | --- | --- |
 | `frontend/` | Connect, scan, dashboard, Terraform diff, recommendations, and chat |
 | `backend/` | Webhooks, jobs, runs, GitHub OAuth, Snowflake helpers, voice routes, WebSocket |
-| `terraform/` | Provisions the managed database used by the backend |
+| `terraform/backend/` | Provisions the managed database used by the backend |
+| `terraform/sample/` | Demo droplet Terraform. The pipeline fetches `main_hardcoded.tf` from the connected repo. |
 
 ---
 
@@ -73,7 +77,7 @@ Infralens/
 
 - **Frontend:** React, TypeScript, Vite, Tailwind, Radix UI, shadcn/ui, MUI
 - **Backend:** Python 3.11+, FastAPI, async SQLAlchemy, asyncpg, Alembic, pydantic-settings
-- **Data:** Postgres, optional Redis
+- **Data:** Postgres, Snowflake. `REDIS_URL` is present in settings and unused by the app.
 - **Infra:** Terraform + DigitalOcean provider
 
 ---
@@ -133,6 +137,16 @@ PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --reload
 
 The API listens on [http://localhost:8000](http://localhost:8000). Health check: `GET /healthz`.
 
+Bootstrap Snowflake once, then populate recommendations. The pipeline needs a GitHub token and a repo that contains `terraform/sample/main_hardcoded.tf`:
+
+```bash
+curl -X POST http://localhost:8000/snowflake/setup
+
+curl -X POST http://localhost:8000/api/pipeline/run \
+  -H "Content-Type: application/json" \
+  -d '{"github_token":"<pat>","repo_owner":"<owner>","repo_name":"<repo>","branch":"main"}'
+```
+
 ### Frontend
 
 ```bash
@@ -155,6 +169,13 @@ terraform output -raw postgres_uri
 
 Put that URI in `DATABASE_URL`.
 
+### Use the console
+
+1. Open the Vite URL and enter a GitHub PAT plus the repo URL.
+2. The scan screen plays a timed animation. It does not clone the repo or call `/api/pipeline/run`.
+3. The dashboard loads `GET /api/recommendations`. If Snowflake has no `COST_RECOMMENDATIONS` rows yet, run the pipeline first.
+4. Create a pull request. The client rewrites matching Terraform lines and currently commits only the first changed file.
+
 ---
 
 ## API surface
@@ -165,6 +186,7 @@ Put that URI in `DATABASE_URL`.
 | `GET` | `/api/recommendations` | Dashboard recommendations and Terraform diffs |
 | `POST` | `/api/chat` | Recommendation chat |
 | `POST` | `/api/pipeline/run` | Ingest and analyze for the demo pipeline |
+| `POST` | `/snowflake/setup` | One-time Snowflake bootstrap |
 | `POST` | `/webhooks/github` | Store a GitHub delivery payload |
 | `POST` | `/jobs/optimize` | Create a queued optimization run |
 | `GET` | `/github/callback` | GitHub OAuth callback |

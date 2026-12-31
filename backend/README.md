@@ -6,7 +6,7 @@ This folder contains the FastAPI backend for **Infralens**. The working demo pat
 
 - **Stack**: Python 3.11+, FastAPI, async SQLAlchemy 2.x + asyncpg, Alembic, pydantic-settings.
 - **Layout**: routers under `app/api/routers/`, models under `app/models/`, settings in `app/core/config.py`.
-- **Demo entrypoints**: `GET /api/recommendations`, `POST /api/pipeline/run`, `POST /api/chat`, `POST /github/pull-requests`.
+- **Demo entrypoints**: `POST /snowflake/setup`, `POST /api/pipeline/run`, `GET /api/recommendations`, `POST /api/chat`, `POST /github/pull-requests`. The pipeline reads `terraform/sample/main_hardcoded.tf` from the GitHub repo named in the request.
 - **Other entrypoints**: `POST /webhooks/github` stores a delivery payload, `POST /jobs/optimize` creates a queued run, `GET /ws` exists but the current UI does not subscribe to it.
 - **Database**: managed Postgres can be provisioned by the sibling `terraform/` stack. The connection string from `terraform output -raw postgres_uri` plugs into `DATABASE_URL`. `app/db/session.py` rewrites the `postgresql://` prefix to `postgresql+asyncpg://` automatically.
 - **Config file**: settings load the repo-root `.env` next to `backend/`, `frontend/`, and `terraform/`.
@@ -90,6 +90,7 @@ The API listens on [http://localhost:8000](http://localhost:8000). Health check:
 | `GET` | `/api/recommendations` | Dashboard recommendations and Terraform diffs |
 | `POST` | `/api/chat` | Recommendation chat |
 | `POST` | `/api/pipeline/run` | Ingest and analyze for the demo pipeline |
+| `POST` | `/snowflake/setup` | One-time Snowflake bootstrap |
 | `POST` | `/webhooks/github` | Store a GitHub delivery payload |
 | `POST` | `/jobs/optimize` | Create a queued optimization run |
 | `GET` | `/github/auth` | Start GitHub OAuth |
